@@ -11,5 +11,8 @@ captures/
 *.aab
 *.ap_
 *.dex
+*.keystore
+*.jks
+publish/
 .DS_Store
 Thumbs.db
