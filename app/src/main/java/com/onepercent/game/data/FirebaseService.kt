@@ -2,8 +2,10 @@ package com.onepercent.game.data
 
 import com.onepercent.game.BuildConfig
 import com.onepercent.game.auth.GoogleUser
+import com.onepercent.game.model.CursedPhone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -12,7 +14,10 @@ import java.net.URL
 data class CloudUserStats(
     val bestTimeSec: Float = 0f,
     val runsPlayed: Int = 0,
-    val totalHazardsCleared: Int = 0
+    val totalHazardsCleared: Int = 0,
+    val volts: Int = 0,
+    val unlockedPhones: Set<CursedPhone> = setOf(CursedPhone.HAND_ME_DOWN),
+    val selectedPhone: CursedPhone = CursedPhone.HAND_ME_DOWN
 )
 
 data class LeaderboardEntry(
@@ -27,7 +32,13 @@ class FirebaseService {
 
     private val baseUrl: String = BuildConfig.FIREBASE_DB_URL.trimEnd('/')
 
-    suspend fun syncOnSignIn(user: GoogleUser, localBestSec: Float): CloudUserStats =
+    suspend fun syncOnSignIn(
+        user: GoogleUser,
+        localBestSec: Float,
+        localVolts: Int,
+        localUnlocked: Set<CursedPhone>,
+        localSelected: CursedPhone
+    ): CloudUserStats =
         withContext(Dispatchers.IO) {
             runCatching {
                 val existing = getJson("$baseUrl/users/${user.id}.json")
@@ -35,14 +46,24 @@ class FirebaseService {
                 val runsPlayed = existing?.optInt("runsPlayed", 0) ?: 0
                 val totalHazards = existing?.optInt("totalHazardsCleared", 0) ?: 0
                 val bestHazards = existing?.optInt("bestHazardsCleared", 0) ?: 0
+                val cloudVolts = existing?.optInt("volts", 0) ?: 0
+
+                val cloudUnlocked = parsePhones(existing?.optJSONArray("unlockedPhones"))
+                val cloudSelected = CursedPhone.fromId(existing?.optString("selectedPhone"))
 
                 val mergedBest = maxOf(localBestSec, cloudBest)
+                val mergedVolts = maxOf(localVolts, cloudVolts)
+                val mergedUnlocked = (localUnlocked + cloudUnlocked + CursedPhone.HAND_ME_DOWN)
+                val mergedSelected = if (cloudSelected in mergedUnlocked && existing != null) cloudSelected else localSelected
 
                 val userPayload = JSONObject().apply {
                     put("name", user.name)
                     put("bestTimeSec", mergedBest.toDouble())
                     put("runsPlayed", runsPlayed)
                     put("totalHazardsCleared", totalHazards)
+                    put("volts", mergedVolts)
+                    put("unlockedPhones", JSONArray(mergedUnlocked.map { it.id }))
+                    put("selectedPhone", mergedSelected.id)
                     if (!user.photoUrl.isNullOrBlank()) {
                         put("photoUrl", user.photoUrl)
                     }
@@ -64,10 +85,45 @@ class FirebaseService {
                 CloudUserStats(
                     bestTimeSec = mergedBest,
                     runsPlayed = runsPlayed,
-                    totalHazardsCleared = totalHazards
+                    totalHazardsCleared = totalHazards,
+                    volts = mergedVolts,
+                    unlockedPhones = mergedUnlocked,
+                    selectedPhone = mergedSelected
                 )
-            }.getOrDefault(CloudUserStats(bestTimeSec = localBestSec))
+            }.getOrDefault(
+                CloudUserStats(
+                    bestTimeSec = localBestSec,
+                    volts = localVolts,
+                    unlockedPhones = localUnlocked,
+                    selectedPhone = localSelected
+                )
+            )
         }
+
+    suspend fun saveMeta(
+        user: GoogleUser,
+        volts: Int,
+        unlockedPhones: Set<CursedPhone>,
+        selectedPhone: CursedPhone
+    ) = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("volts", volts)
+                put("unlockedPhones", JSONArray(unlockedPhones.map { it.id }))
+                put("selectedPhone", selectedPhone.id)
+            }
+            patchJson("$baseUrl/users/${user.id}.json", payload)
+        }
+    }
+
+    private fun parsePhones(arr: JSONArray?): Set<CursedPhone> {
+        if (arr == null) return setOf(CursedPhone.HAND_ME_DOWN)
+        val result = mutableSetOf(CursedPhone.HAND_ME_DOWN)
+        for (i in 0 until arr.length()) {
+            result.add(CursedPhone.fromId(arr.optString(i)))
+        }
+        return result
+    }
 
     suspend fun recordRun(
         user: GoogleUser,

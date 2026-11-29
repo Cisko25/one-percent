@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -63,6 +65,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -91,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import com.onepercent.game.auth.AuthState
 import com.onepercent.game.data.LeaderboardEntry
 import com.onepercent.game.model.ChaosNotification
+import com.onepercent.game.model.CursedPhone
 import com.onepercent.game.model.GamePhase
 import com.onepercent.game.model.GameState
 import com.onepercent.game.model.PerkType
@@ -169,10 +173,11 @@ private fun ProfileAvatar(
     }
 }
 
-private enum class HomeTab(val label: String, val emoji: String) {
-    PLAY("Play", "⚡"),
-    RANKS("Ranks", "🏆"),
-    PROFILE("Profile", "👤")
+private enum class HomeTab(val label: String) {
+    PLAY("Play"),
+    PHONES("Phones"),
+    RANKS("Ranks"),
+    PROFILE("Profile")
 }
 
 @Composable
@@ -188,6 +193,8 @@ fun OnePercentApp(
     onPauseGame: () -> Unit,
     onResumeGame: () -> Unit,
     onToggleSound: () -> Unit,
+    onSelectOrBuyPhone: (CursedPhone) -> Unit,
+    onSetHoldingBoost: (Boolean) -> Unit,
     onToggleTapped: (ToggleType) -> Unit,
     onBrightnessChanged: (Float) -> Unit,
     onDismissNotification: (Long) -> Unit,
@@ -202,12 +209,13 @@ fun OnePercentApp(
     onCloseFloodTab: (String) -> Unit,
     onCoolPhoneTap: () -> Unit,
     onCatchRunawayCharger: () -> Unit,
+    onSpinRoulette: () -> Unit,
+    onSkipRoulette: () -> Unit,
     onShareScore: (Float, Int) -> Unit,
     onReturnToTitle: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(HomeTab.PLAY) }
 
-    // Hardware Back button behaves intuitively in every phase
     BackHandler(enabled = state.phase != GamePhase.TITLE || selectedTab != HomeTab.PLAY) {
         when (state.phase) {
             GamePhase.PLAYING -> onPauseGame()
@@ -232,14 +240,14 @@ fun OnePercentApp(
                     selectedTab = tab
                     if (tab == HomeTab.RANKS) onRefreshLeaderboard()
                 },
-                bestTimeSec = state.bestTimeSec,
-                soundEnabled = state.soundEnabled,
+                state = state,
                 authState = authState,
                 leaderboard = leaderboard,
                 isLoadingLeaderboard = isLoadingLeaderboard,
                 onRefreshLeaderboard = onRefreshLeaderboard,
                 onGoogleSignIn = onGoogleSignIn,
                 onGoogleSignOut = onGoogleSignOut,
+                onSelectOrBuyPhone = onSelectOrBuyPhone,
                 onStartGame = onStartGame,
                 onToggleSound = onToggleSound
             )
@@ -248,6 +256,7 @@ fun OnePercentApp(
                 PlayingScreen(
                     state = state,
                     onPauseGame = onPauseGame,
+                    onSetHoldingBoost = onSetHoldingBoost,
                     onToggleTapped = onToggleTapped,
                     onBrightnessChanged = onBrightnessChanged,
                     onDismissNotification = onDismissNotification,
@@ -260,7 +269,9 @@ fun OnePercentApp(
                     onFakeAdBodyMistake = onFakeAdBodyMistake,
                     onCloseFloodTab = onCloseFloodTab,
                     onCoolPhoneTap = onCoolPhoneTap,
-                    onCatchRunawayCharger = onCatchRunawayCharger
+                    onCatchRunawayCharger = onCatchRunawayCharger,
+                    onSpinRoulette = onSpinRoulette,
+                    onSkipRoulette = onSkipRoulette
                 )
 
                 if (state.phase == GamePhase.PERK_PICK) {
@@ -309,14 +320,14 @@ fun OnePercentApp(
 private fun HomeHubScreen(
     selectedTab: HomeTab,
     onSelectTab: (HomeTab) -> Unit,
-    bestTimeSec: Float,
-    soundEnabled: Boolean,
+    state: GameState,
     authState: AuthState,
     leaderboard: List<LeaderboardEntry>,
     isLoadingLeaderboard: Boolean,
     onRefreshLeaderboard: () -> Unit,
     onGoogleSignIn: () -> Unit,
     onGoogleSignOut: () -> Unit,
+    onSelectOrBuyPhone: (CursedPhone) -> Unit,
     onStartGame: () -> Unit,
     onToggleSound: () -> Unit
 ) {
@@ -337,11 +348,21 @@ private fun HomeHubScreen(
         ) {
             when (selectedTab) {
                 HomeTab.PLAY -> PlayTab(
-                    bestTimeSec = bestTimeSec,
+                    bestTimeSec = state.bestTimeSec,
+                    totalVolts = state.totalVolts,
+                    selectedPhone = state.selectedPhone,
                     playerName = authState.user?.name,
                     playerPhotoUrl = authState.user?.photoUrl,
                     onStartGame = onStartGame,
+                    onGoToPhones = { onSelectTab(HomeTab.PHONES) },
                     onGoToProfile = { onSelectTab(HomeTab.PROFILE) }
+                )
+
+                HomeTab.PHONES -> PhonesShopTab(
+                    totalVolts = state.totalVolts,
+                    unlockedPhones = state.unlockedPhones,
+                    selectedPhone = state.selectedPhone,
+                    onSelectOrBuyPhone = onSelectOrBuyPhone
                 )
 
                 HomeTab.RANKS -> RanksTab(
@@ -352,8 +373,8 @@ private fun HomeHubScreen(
                 )
 
                 HomeTab.PROFILE -> ProfileTab(
-                    bestTimeSec = bestTimeSec,
-                    soundEnabled = soundEnabled,
+                    bestTimeSec = state.bestTimeSec,
+                    soundEnabled = state.soundEnabled,
                     authState = authState,
                     onGoogleSignIn = onGoogleSignIn,
                     onGoogleSignOut = onGoogleSignOut,
@@ -394,8 +415,25 @@ private fun HomeBottomBar(
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(text = tab.emoji, fontSize = 20.sp)
-                    Spacer(modifier = Modifier.height(2.dp))
+                    when (tab) {
+                        HomeTab.PLAY -> VoltBoltIcon(
+                            size = 20.dp,
+                            color = if (isSelected) OnePercentColors.DangerRed else OnePercentColors.TextSecondary
+                        )
+                        HomeTab.PHONES -> CursedPhoneArt(
+                            phone = CursedPhone.HAND_ME_DOWN,
+                            size = 20.dp
+                        )
+                        HomeTab.RANKS -> TrophyIcon(
+                            size = 20.dp,
+                            color = if (isSelected) OnePercentColors.WarningAmber else OnePercentColors.TextSecondary
+                        )
+                        HomeTab.PROFILE -> ProfileGlyphIcon(
+                            size = 20.dp,
+                            color = if (isSelected) OnePercentColors.SafeGreen else OnePercentColors.TextSecondary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         color = textColor,
@@ -411,9 +449,12 @@ private fun HomeBottomBar(
 @Composable
 private fun PlayTab(
     bestTimeSec: Float,
+    totalVolts: Int,
+    selectedPhone: CursedPhone,
     playerName: String?,
     playerPhotoUrl: String?,
     onStartGame: () -> Unit,
+    onGoToPhones: () -> Unit,
     onGoToProfile: () -> Unit
 ) {
     val pulse = rememberInfiniteTransition(label = "titlePulse")
@@ -434,19 +475,32 @@ private fun PlayTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Minimal top pill showing signed-in name or Guest
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "3:47 AM",
-                color = OnePercentColors.TextSecondary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
-            )
+            Surface(
+                onClick = onGoToPhones,
+                color = OnePercentColors.Surface,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, OnePercentColors.WarningAmber.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VoltBoltIcon(size = 14.dp, color = OnePercentColors.WarningAmber)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "$totalVolts V",
+                        color = OnePercentColors.WarningAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
             Surface(
                 onClick = onGoToProfile,
                 color = OnePercentColors.Surface,
@@ -474,7 +528,7 @@ private fun PlayTab(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(
-                        text = playerName ?: "👤 Guest • Sign in",
+                        text = playerName ?: "Guest • Sign in",
                         color = if (playerName != null) OnePercentColors.SafeGreen else OnePercentColors.TextSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -488,20 +542,20 @@ private fun PlayTab(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(92.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .background(OnePercentColors.DangerGlow.copy(alpha = glowAlpha * 0.45f))
                     .border(2.dp, OnePercentColors.DangerRed.copy(alpha = glowAlpha), RoundedCornerShape(28.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "🪫", fontSize = 46.sp)
+                CursedPhoneArt(phone = selectedPhone, size = 60.dp)
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
                 text = "1%",
-                fontSize = 72.sp,
+                fontSize = 68.sp,
                 fontWeight = FontWeight.Black,
                 color = OnePercentColors.DangerRed,
                 fontFamily = FontFamily.Monospace
@@ -515,18 +569,37 @@ private fun PlayTab(
                 color = OnePercentColors.TextPrimary
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = "Survive as long as you can on 1% battery.\nKill toggles, dim brightness, swipe alerts & dodge crises.",
-                fontSize = 14.sp,
-                color = OnePercentColors.TextSecondary,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp
-            )
+            // Active Cursed Phone Pill
+            Surface(
+                onClick = onGoToPhones,
+                color = OnePercentColors.SurfaceElevated,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, OnePercentColors.BorderSubtle)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "EQUIPPED: ${selectedPhone.title.uppercase()}",
+                        color = OnePercentColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = selectedPhone.summary,
+                        color = OnePercentColors.TextSecondary,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
             if (bestTimeSec > 0f) {
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Surface(
                     color = OnePercentColors.SurfaceElevated,
                     shape = RoundedCornerShape(50),
@@ -534,7 +607,7 @@ private fun PlayTab(
                 ) {
                     Text(
                         text = "BEST SURVIVAL: ${String.format("%.1fs", bestTimeSec)}",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                         color = OnePercentColors.SafeGreen,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -563,6 +636,137 @@ private fun PlayTab(
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.5.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun PhonesShopTab(
+    totalVolts: Int,
+    unlockedPhones: Set<CursedPhone>,
+    selectedPhone: CursedPhone,
+    onSelectOrBuyPhone: (CursedPhone) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "CURSED PHONES",
+                    color = OnePercentColors.TextPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.5.sp
+                )
+                Text(
+                    text = "Each phone changes the game rules",
+                    color = OnePercentColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Surface(
+                color = OnePercentColors.SurfaceElevated,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, OnePercentColors.WarningAmber)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VoltBoltIcon(size = 15.dp, color = OnePercentColors.WarningAmber)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "$totalVolts V",
+                        color = OnePercentColors.WarningAmber,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        CursedPhone.entries.forEach { phone ->
+            val isUnlocked = phone in unlockedPhones
+            val isSelected = phone == selectedPhone
+            val canAfford = totalVolts >= phone.costVolts
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isSelected) OnePercentColors.SurfaceElevated else OnePercentColors.Surface
+                ),
+                border = BorderStroke(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = when {
+                        isSelected -> OnePercentColors.SafeGreen
+                        isUnlocked -> OnePercentColors.BorderSubtle
+                        canAfford -> OnePercentColors.WarningAmber.copy(alpha = 0.7f)
+                        else -> OnePercentColors.BorderSubtle
+                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CursedPhoneArt(phone = phone, size = 46.dp)
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = phone.title,
+                            color = OnePercentColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = phone.summary,
+                            color = OnePercentColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Button(
+                        onClick = { onSelectOrBuyPhone(phone) },
+                        enabled = isUnlocked || canAfford,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = when {
+                                isSelected -> OnePercentColors.SafeGreen
+                                isUnlocked -> OnePercentColors.SurfaceElevated
+                                else -> OnePercentColors.WarningAmber
+                            },
+                            contentColor = if (isSelected || !isUnlocked) Color.Black else Color.White
+                        )
+                    ) {
+                        Text(
+                            text = when {
+                                isSelected -> "EQUIPPED"
+                                isUnlocked -> "USE"
+                                else -> "${phone.costVolts} V"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -646,11 +850,11 @@ private fun RanksTab(
                 ) {
                     entries.forEachIndexed { index, entry ->
                         val isMe = currentUserId != null && entry.userId == currentUserId
-                        val medal = when (index) {
-                            0 -> "🥇"
-                            1 -> "🥈"
-                            2 -> "🥉"
-                            else -> "#${index + 1}"
+                        val rankColor = when (index) {
+                            0 -> Color(0xFFFACC15)
+                            1 -> Color(0xFFCBD5E1)
+                            2 -> Color(0xFFF97316)
+                            else -> OnePercentColors.TextSecondary
                         }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -667,10 +871,11 @@ private fun RanksTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = medal,
-                                    color = OnePercentColors.TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "#${index + 1}",
+                                    color = rankColor,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontFamily = FontFamily.Monospace,
                                     modifier = Modifier.width(34.dp)
                                 )
                                 ProfileAvatar(
@@ -927,6 +1132,7 @@ private fun ProfileTab(
 private fun PlayingScreen(
     state: GameState,
     onPauseGame: () -> Unit,
+    onSetHoldingBoost: (Boolean) -> Unit,
     onToggleTapped: (ToggleType) -> Unit,
     onBrightnessChanged: (Float) -> Unit,
     onDismissNotification: (Long) -> Unit,
@@ -939,9 +1145,11 @@ private fun PlayingScreen(
     onFakeAdBodyMistake: () -> Unit,
     onCloseFloodTab: (String) -> Unit,
     onCoolPhoneTap: () -> Unit,
-    onCatchRunawayCharger: () -> Unit
+    onCatchRunawayCharger: () -> Unit,
+    onSpinRoulette: () -> Unit,
+    onSkipRoulette: () -> Unit
 ) {
-    val isCritical = state.charge < 25f
+    val isCritical = state.charge < 25f && !state.isFeverActive
     val pulse = rememberInfiniteTransition(label = "criticalPulse")
     val criticalAlpha by pulse.animateFloat(
         initialValue = 0.05f,
@@ -953,9 +1161,30 @@ private fun PlayingScreen(
         label = "criticalAlpha"
     )
 
-    val flashlightOn = ToggleType.FLASHLIGHT in state.activeToggles
+    // Punchy screen shake on mistakes
+    val shakeOffset = remember { Animatable(0f) }
+    LaunchedEffect(state.shakeCounter) {
+        if (state.shakeCounter > 0) {
+            for (dx in listOf(-18f, 18f, -12f, 12f, -6f, 0f)) {
+                shakeOffset.animateTo(dx, tween(32))
+            }
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val flashlightOn = ToggleType.FLASHLIGHT in state.activeToggles
+    val skin = remember(state.selectedPhone) { PhoneUiSkin.forPhone(state.selectedPhone) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(skin.background)
+            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
+    ) {
+        // Equipped Cursed Phone live hardware/OS overlay (cracks, RGB frame, scanlines, fold crease, gold rim, matrix grid)
+        PhoneChassisOverlay(
+            phone = state.selectedPhone,
+            modifier = Modifier.fillMaxSize()
+        )
         // Simulated screen brightness glare overlay (brighter = drains fast!)
         if (state.brightness > 0.22f) {
             Box(
@@ -982,8 +1211,14 @@ private fun PlayingScreen(
             )
         }
 
-        // Critical red danger border vignette
-        if (isCritical) {
+        // Fever Overdrive golden neon border OR Critical red danger border
+        if (state.isFeverActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(width = 6.dp, color = Color(0xFFFACC15))
+            )
+        } else if (isCritical) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1001,23 +1236,30 @@ private fun PlayingScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            // 1. Fake Android Status Bar + Pause Button
+            // 1. Fake Android Status Bar + Pause Button (synced to equipped phone OS)
             FakeStatusBar(
                 elapsedSec = state.elapsedSec,
+                skin = skin,
                 onPauseGame = onPauseGame
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
             // 2. Live 1% Micro-Charge Meter & Drain Readout
-            BatteryHudCard(state = state)
+            BatteryHudCard(state = state, skin = skin)
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // 2b. Owned Perks & Next Perk Countdown Strip
+            // 2b. Combo + Fever Overdrive Bar
+            ComboFeverBar(state = state)
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 2c. Owned Perks & Next Perk Countdown Strip
             ActivePerksStrip(
                 ownedPerks = state.ownedPerks,
-                nextPerkInSec = (state.nextPerkAtSec - state.elapsedSec).coerceAtLeast(0f)
+                nextPerkInSec = (state.nextPerkAtSec - state.elapsedSec).coerceAtLeast(0f),
+                perksAllowed = state.selectedPhone.allowPerks
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1118,11 +1360,25 @@ private fun PlayingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 5b. Active Mission + Hold-to-Boost Greed Button
+            MissionBoostCard(
+                missionTitle = state.missionTitle,
+                progress = state.missionProgress,
+                missionsCompleted = state.missionsCompleted,
+                isHolding = state.isHoldingBoost,
+                isFever = state.isFeverActive,
+                skin = skin,
+                onSetHolding = onSetHoldingBoost
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             // 6. Brightness Slider Hazard
             BrightnessControlCard(
                 brightness = state.brightness,
+                skin = skin,
                 onBrightnessChanged = onBrightnessChanged
             )
 
@@ -1131,6 +1387,7 @@ private fun PlayingScreen(
             // 7. Quick Settings Toggle Grid (2x2)
             QuickSettingsGrid(
                 activeToggles = state.activeToggles,
+                skin = skin,
                 onToggleTapped = onToggleTapped
             )
         }
@@ -1152,7 +1409,9 @@ private fun PlayingScreen(
                 onFakeAdBodyMistake = onFakeAdBodyMistake,
                 onCloseFloodTab = onCloseFloodTab,
                 onCoolPhoneTap = onCoolPhoneTap,
-                onCatchRunawayCharger = onCatchRunawayCharger
+                onCatchRunawayCharger = onCatchRunawayCharger,
+                onSpinRoulette = onSpinRoulette,
+                onSkipRoulette = onSkipRoulette
             )
         }
     }
@@ -1161,6 +1420,7 @@ private fun PlayingScreen(
 @Composable
 private fun FakeStatusBar(
     elapsedSec: Float,
+    skin: PhoneUiSkin,
     onPauseGame: () -> Unit
 ) {
     Row(
@@ -1170,16 +1430,16 @@ private fun FakeStatusBar(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "3:47 AM",
-                color = OnePercentColors.TextPrimary,
+                text = skin.clockLabel,
+                color = skin.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "✕ NO SIGNAL",
-                color = OnePercentColors.TextSecondary,
+                text = skin.carrierLabel,
+                color = skin.textSecondary,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
@@ -1188,7 +1448,7 @@ private fun FakeStatusBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = String.format("%.1fs", elapsedSec),
-                color = OnePercentColors.TextPrimary,
+                color = skin.textPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold,
                 fontFamily = FontFamily.Monospace
@@ -1197,12 +1457,12 @@ private fun FakeStatusBar(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(OnePercentColors.DangerRed)
+                    .background(skin.accent)
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
                     text = "1%",
-                    color = Color.White,
+                    color = Color.Black,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
                     fontFamily = FontFamily.Monospace
@@ -1211,38 +1471,39 @@ private fun FakeStatusBar(
             Spacer(modifier = Modifier.width(6.dp))
             Surface(
                 onClick = onPauseGame,
-                shape = RoundedCornerShape(8.dp),
-                color = OnePercentColors.SurfaceElevated,
-                border = BorderStroke(1.dp, OnePercentColors.BorderSubtle)
+                shape = RoundedCornerShape(skin.cornerRadius / 2),
+                color = skin.surfaceElevated,
+                border = BorderStroke(1.dp, skin.border)
             ) {
-                Text(
-                    text = "⏸",
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    fontSize = 13.sp
-                )
+                Box(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PauseBarsIcon(color = skin.textPrimary, size = 12.dp)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BatteryHudCard(state: GameState) {
+private fun BatteryHudCard(state: GameState, skin: PhoneUiSkin) {
     val progress = (state.charge / 100f).coerceIn(0f, 1f)
     val barColor by animateColorAsState(
         targetValue = when {
-            state.charge > 50f -> OnePercentColors.WarningAmber
-            else -> OnePercentColors.DangerRed
+            state.charge > 50f -> skin.secondaryAccent
+            else -> skin.accent
         },
         label = "barColor"
     )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = OnePercentColors.Surface),
+        shape = RoundedCornerShape(skin.cornerRadius),
+        colors = CardDefaults.cardColors(containerColor = skin.surface),
         border = BorderStroke(
             1.dp,
-            if (state.charge < 25f) OnePercentColors.DangerRed else OnePercentColors.BorderSubtle
+            if (state.charge < 25f) OnePercentColors.DangerRed else skin.border
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -1254,7 +1515,7 @@ private fun BatteryHudCard(state: GameState) {
                 Column {
                     Text(
                         text = "REMAINING CHARGE",
-                        color = OnePercentColors.TextSecondary,
+                        color = skin.textSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp
@@ -1271,14 +1532,14 @@ private fun BatteryHudCard(state: GameState) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "DRAIN RATE",
-                        color = OnePercentColors.TextSecondary,
+                        color = skin.textSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     )
                     Text(
                         text = "-${(state.currentDrainPerSec * 12).roundToInt()} mW",
-                        color = if (state.activeHazardCount >= 2) OnePercentColors.DangerRed else OnePercentColors.TextPrimary,
+                        color = if (state.activeHazardCount >= 2) OnePercentColors.DangerRed else skin.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = FontFamily.Monospace
@@ -1295,7 +1556,7 @@ private fun BatteryHudCard(state: GameState) {
                     .height(10.dp)
                     .clip(RoundedCornerShape(50)),
                 color = barColor,
-                trackColor = OnePercentColors.BorderSubtle
+                trackColor = skin.border.copy(alpha = 0.45f)
             )
         }
     }
@@ -1488,10 +1749,7 @@ private fun PowerBoostPill(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "⚡",
-                fontSize = 16.sp
-            )
+            VoltBoltIcon(size = 16.dp, color = Color.Black)
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "${boost.label}  •  TAP!",
@@ -1506,18 +1764,19 @@ private fun PowerBoostPill(
 @Composable
 private fun BrightnessControlCard(
     brightness: Float,
+    skin: PhoneUiSkin,
     onBrightnessChanged: (Float) -> Unit
 ) {
     val isDraining = brightness > 0.25f
     val borderColor by animateColorAsState(
-        targetValue = if (isDraining) OnePercentColors.WarningAmber else OnePercentColors.BorderSubtle,
+        targetValue = if (isDraining) OnePercentColors.WarningAmber else skin.border,
         label = "brightBorder"
     )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = OnePercentColors.Surface),
+        shape = RoundedCornerShape(skin.cornerRadius),
+        colors = CardDefaults.cardColors(containerColor = skin.surface),
         border = BorderStroke(if (isDraining) 1.5.dp else 1.dp, borderColor)
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -1527,21 +1786,22 @@ private fun BrightnessControlCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isDraining) "☀️" else "🌙",
-                        fontSize = 16.sp
+                    BrightnessGlyphIcon(
+                        isHigh = isDraining,
+                        color = if (isDraining) OnePercentColors.WarningAmber else skin.textSecondary,
+                        size = 18.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isDraining) "BRIGHTNESS SPIKE! DRAG DOWN" else "Screen Brightness",
-                        color = if (isDraining) OnePercentColors.WarningAmber else OnePercentColors.TextSecondary,
+                        color = if (isDraining) OnePercentColors.WarningAmber else skin.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
                 Text(
                     text = "${(brightness * 100).roundToInt()}%",
-                    color = if (isDraining) OnePercentColors.WarningAmber else OnePercentColors.TextSecondary,
+                    color = if (isDraining) OnePercentColors.WarningAmber else skin.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
@@ -1552,9 +1812,9 @@ private fun BrightnessControlCard(
                 value = brightness,
                 onValueChange = onBrightnessChanged,
                 colors = SliderDefaults.colors(
-                    thumbColor = if (isDraining) OnePercentColors.WarningAmber else OnePercentColors.TextPrimary,
-                    activeTrackColor = if (isDraining) OnePercentColors.WarningAmber else OnePercentColors.TextSecondary,
-                    inactiveTrackColor = OnePercentColors.BorderSubtle
+                    thumbColor = if (isDraining) OnePercentColors.WarningAmber else skin.accent,
+                    activeTrackColor = if (isDraining) OnePercentColors.WarningAmber else skin.secondaryAccent,
+                    inactiveTrackColor = skin.border.copy(alpha = 0.45f)
                 )
             )
         }
@@ -1564,6 +1824,7 @@ private fun BrightnessControlCard(
 @Composable
 private fun QuickSettingsGrid(
     activeToggles: Set<ToggleType>,
+    skin: PhoneUiSkin,
     onToggleTapped: (ToggleType) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1573,15 +1834,15 @@ private fun QuickSettingsGrid(
         ) {
             QuickToggleTile(
                 type = ToggleType.WIFI,
-                glyph = "📶",
                 isActive = ToggleType.WIFI in activeToggles,
+                skin = skin,
                 modifier = Modifier.weight(1f),
                 onClick = { onToggleTapped(ToggleType.WIFI) }
             )
             QuickToggleTile(
                 type = ToggleType.BLUETOOTH,
-                glyph = "🎧",
                 isActive = ToggleType.BLUETOOTH in activeToggles,
+                skin = skin,
                 modifier = Modifier.weight(1f),
                 onClick = { onToggleTapped(ToggleType.BLUETOOTH) }
             )
@@ -1592,15 +1853,15 @@ private fun QuickSettingsGrid(
         ) {
             QuickToggleTile(
                 type = ToggleType.FLASHLIGHT,
-                glyph = "🔦",
                 isActive = ToggleType.FLASHLIGHT in activeToggles,
+                skin = skin,
                 modifier = Modifier.weight(1f),
                 onClick = { onToggleTapped(ToggleType.FLASHLIGHT) }
             )
             QuickToggleTile(
                 type = ToggleType.HOTSPOT,
-                glyph = "📡",
                 isActive = ToggleType.HOTSPOT in activeToggles,
+                skin = skin,
                 modifier = Modifier.weight(1f),
                 onClick = { onToggleTapped(ToggleType.HOTSPOT) }
             )
@@ -1611,36 +1872,36 @@ private fun QuickSettingsGrid(
 @Composable
 private fun QuickToggleTile(
     type: ToggleType,
-    glyph: String,
     isActive: Boolean,
+    skin: PhoneUiSkin,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val activeColor = if (type == ToggleType.FLASHLIGHT) {
         OnePercentColors.FlashlightActive
     } else {
-        OnePercentColors.ToggleActive
+        skin.secondaryAccent
     }
 
     val bgColor by animateColorAsState(
-        targetValue = if (isActive) activeColor else OnePercentColors.Surface,
+        targetValue = if (isActive) activeColor else skin.surface,
         label = "toggleBg"
     )
     val contentColor = when {
-        isActive && type == ToggleType.FLASHLIGHT -> Color.Black
+        isActive && (type == ToggleType.FLASHLIGHT || skin.secondaryAccent == Color(0xFF00F5FF) || skin.secondaryAccent == Color(0xFFD4AF37)) -> Color.Black
         isActive -> Color.White
-        else -> OnePercentColors.TextSecondary
+        else -> skin.textSecondary
     }
 
     Card(
         modifier = modifier
             .height(66.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(skin.cornerRadius),
         colors = CardDefaults.cardColors(containerColor = bgColor),
         border = BorderStroke(
             width = if (isActive) 2.dp else 1.dp,
-            color = if (isActive) Color.White.copy(alpha = 0.5f) else OnePercentColors.BorderSubtle
+            color = if (isActive) Color.White.copy(alpha = 0.6f) else skin.border
         )
     ) {
         Row(
@@ -1649,10 +1910,7 @@ private fun QuickToggleTile(
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = glyph,
-                fontSize = 22.sp
-            )
+            ToggleBrandIcon(type = type, color = contentColor, size = 22.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
@@ -1696,10 +1954,21 @@ private fun SystemUpdateOverlay(
                 modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = "⬆️",
-                    fontSize = 36.sp
-                )
+                Surface(
+                    color = OnePercentColors.ToggleActive.copy(alpha = 0.2f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, OnePercentColors.ToggleActive)
+                ) {
+                    Text(
+                        text = "OS UPDATE",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        color = OnePercentColors.ToggleActive,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = trap.versionTitle,
@@ -1766,10 +2035,7 @@ private fun DyingScreen() {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "🪫",
-                fontSize = 72.sp
-            )
+            BatteryBrandMark(size = 84.dp, isDead = true, accentColor = OnePercentColors.DangerRed)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "0%",
@@ -1842,7 +2108,21 @@ private fun GameOverScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                 }
 
-                Text(text = rank.emoji, fontSize = 48.sp)
+                Surface(
+                    color = OnePercentColors.DangerGlow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, OnePercentColors.DangerRed)
+                ) {
+                    Text(
+                        text = rank.tierCode,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                        color = OnePercentColors.DangerRed,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = rank.title,
@@ -1881,7 +2161,8 @@ private fun GameOverScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     StatColumn(label = "BEST", value = String.format("%.1fs", state.bestTimeSec))
-                    StatColumn(label = "CLEARED", value = "${state.hazardsCleared}")
+                    StatColumn(label = "MISSIONS", value = "${state.missionsCompleted}")
+                    StatColumn(label = "VOLTS", value = "+${state.lastRunVoltsEarned}V")
                 }
             }
         }
@@ -1945,10 +2226,11 @@ private fun GameOverScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
                 Text(
-                    text = "🏆 View Global Leaderboard →",
+                    text = "VIEW GLOBAL LEADERBOARD →",
                     color = OnePercentColors.WarningAmber,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
                 )
             }
         }
@@ -1976,9 +2258,176 @@ private fun StatColumn(label: String, value: String) {
 }
 
 @Composable
+private fun ComboFeverBar(state: GameState) {
+    val isFever = state.isFeverActive
+    val progress = if (isFever) {
+        (state.feverTimeLeft / 5.0f).coerceIn(0f, 1f)
+    } else {
+        (state.feverGauge / 100f).coerceIn(0f, 1f)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            color = if (state.comboMultiplier > 1) Color(0xFF451A03) else OnePercentColors.Surface,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(
+                1.dp,
+                if (state.comboMultiplier > 1) OnePercentColors.WarningAmber else OnePercentColors.BorderSubtle
+            )
+        ) {
+            Text(
+                text = "COMBO x${state.comboMultiplier}",
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                color = if (state.comboMultiplier > 1) Color(0xFFFACC15) else OnePercentColors.TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isFever) "FEVER OVERDRIVE • 0% DRAIN" else "FEVER GAUGE",
+                    color = if (isFever) Color(0xFFFACC15) else OnePercentColors.TextSecondary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = if (isFever) String.format("%.1fs", state.feverTimeLeft) else "${state.score} pts",
+                    color = if (isFever) Color(0xFFFACC15) else OnePercentColors.TextPrimary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = if (isFever) Color(0xFFFACC15) else Color(0xFFA855F7),
+                trackColor = OnePercentColors.BorderSubtle
+            )
+        }
+    }
+}
+
+@Composable
+private fun MissionBoostCard(
+    missionTitle: String,
+    progress: Float,
+    missionsCompleted: Int,
+    isHolding: Boolean,
+    isFever: Boolean,
+    skin: PhoneUiSkin,
+    onSetHolding: (Boolean) -> Unit
+) {
+    val activeBorder = when {
+        isHolding && isFever -> Color(0xFFFACC15)
+        isHolding -> skin.accent
+        else -> skin.border
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(skin.cornerRadius),
+        colors = CardDefaults.cardColors(containerColor = skin.surface),
+        border = BorderStroke(if (isHolding) 1.5.dp else 1.dp, activeBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "MISSION #${missionsCompleted + 1} • ${progress.roundToInt()}%",
+                    color = skin.accent,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = missionTitle,
+                    color = skin.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(5.dp))
+                LinearProgressIndicator(
+                    progress = { (progress / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = if (isFever) Color(0xFFFACC15) else skin.accent,
+                    trackColor = skin.border.copy(alpha = 0.45f)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(skin.cornerRadius / 1.5f))
+                    .background(
+                        when {
+                            isHolding && isFever -> Color(0xFFFACC15)
+                            isHolding -> skin.accent
+                            else -> skin.surfaceElevated
+                        }
+                    )
+                    .border(
+                        1.5.dp,
+                        if (isHolding) Color.White else skin.accent,
+                        RoundedCornerShape(skin.cornerRadius / 1.5f)
+                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                onSetHolding(true)
+                                tryAwaitRelease()
+                                onSetHolding(false)
+                            }
+                        )
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isHolding) "BOOSTING" else "HOLD\nBOOST",
+                    color = if (isHolding) Color.Black else skin.accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 13.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActivePerksStrip(
     ownedPerks: List<PerkType>,
-    nextPerkInSec: Float
+    nextPerkInSec: Float,
+    perksAllowed: Boolean
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1989,7 +2438,15 @@ private fun ActivePerksStrip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (ownedPerks.isEmpty()) {
+            if (!perksAllowed) {
+                Text(
+                    text = "BRICK MODE • NO PERKS",
+                    color = OnePercentColors.WarningAmber,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            } else if (ownedPerks.isEmpty()) {
                 Text(
                     text = "NO PERKS YET",
                     color = OnePercentColors.TextSecondary.copy(alpha = 0.55f),
@@ -2004,17 +2461,26 @@ private fun ActivePerksStrip(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, OnePercentColors.SafeGreen.copy(alpha = 0.5f))
                     ) {
-                        Text(
-                            text = perk.emoji,
+                        Row(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            fontSize = 13.sp
-                        )
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PerkBadgeIcon(perk = perk, size = 14.dp)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = perk.code,
+                                color = OnePercentColors.TextPrimary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (ownedPerks.size < PerkType.entries.size) {
+        if (perksAllowed && ownedPerks.size < PerkType.entries.size) {
             Text(
                 text = "NEXT PERK: ${nextPerkInSec.roundToInt()}s",
                 color = OnePercentColors.SafeGreen,
@@ -2043,7 +2509,7 @@ private fun PerkPickerOverlay(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "⚡ BATTERY HACK UNLOCKED",
+                text = "BATTERY HACK UNLOCKED",
                 color = OnePercentColors.SafeGreen,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -2075,7 +2541,7 @@ private fun PerkPickerOverlay(
                                 .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = perk.emoji, fontSize = 32.sp)
+                            PerkBadgeIcon(perk = perk, size = 34.dp)
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -2107,7 +2573,9 @@ private fun PhoneCrisisOverlay(
     onFakeAdBodyMistake: () -> Unit,
     onCloseFloodTab: (String) -> Unit,
     onCoolPhoneTap: () -> Unit,
-    onCatchRunawayCharger: () -> Unit
+    onCatchRunawayCharger: () -> Unit,
+    onSpinRoulette: () -> Unit,
+    onSkipRoulette: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -2137,6 +2605,75 @@ private fun PhoneCrisisOverlay(
                 crisis = crisis,
                 onCatch = onCatchRunawayCharger
             )
+
+            is PhoneCrisis.BatteryRoulette -> BatteryRouletteCrisisCard(
+                crisis = crisis,
+                onSpin = onSpinRoulette,
+                onSkip = onSkipRoulette
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryRouletteCrisisCard(
+    crisis: PhoneCrisis.BatteryRoulette,
+    onSpin: () -> Unit,
+    onSkip: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1F1035)),
+        border = BorderStroke(2.dp, Color(0xFFFACC15))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            RouletteWheelIcon(size = 48.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "BATTERY ROULETTE",
+                color = Color(0xFFFACC15),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "55% chance to WIN +0.${crisis.winCharge.toInt()}% & +${crisis.bonusVolts}V\n45% chance to LOSE -0.${crisis.loseCharge.toInt()}%!",
+                color = OnePercentColors.TextPrimary,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 19.sp
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = onSpin,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFACC15),
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("RISK IT & SPIN", fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onSkip,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, OnePercentColors.BorderSubtle)
+            ) {
+                Text("Play it safe (Skip)", color = OnePercentColors.TextSecondary)
+            }
         }
     }
 }
@@ -2250,7 +2787,7 @@ private fun TabFloodCrisisCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "🌐 CHROME TAB FLOOD!",
+                    text = "BROWSER TAB FLOOD",
                     color = OnePercentColors.ToggleActive,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2329,8 +2866,8 @@ private fun OverheatCrisisCard(
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(text = "🔥", fontSize = 44.sp)
-            Spacer(modifier = Modifier.height(6.dp))
+            HeatCoreIcon(size = 48.dp)
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "PHONE OVERHEATING: ${crisis.tempCelsius}°C",
                 color = OnePercentColors.DangerRed,
@@ -2367,9 +2904,10 @@ private fun OverheatCrisisCard(
                 )
             ) {
                 Text(
-                    text = "❄️ COOL DOWN (${crisis.tapsNeeded - crisis.tapsDone} left)",
+                    text = "COOL DOWN (${crisis.tapsNeeded - crisis.tapsDone} left)",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
                 )
             }
         }
@@ -2399,7 +2937,7 @@ private fun RunawayChargerCrisisCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "🔌 CATCH THE CHARGER!",
+                    text = "CATCH THE CHARGER!",
                     color = OnePercentColors.SafeGreen,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2436,9 +2974,15 @@ private fun RunawayChargerCrisisCard(
                     color = OnePercentColors.SafeGreen,
                     shadowElevation = 8.dp
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VoltBoltIcon(size = 15.dp, color = Color.Black)
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "🔌 +0.${crisis.chargeReward.toInt()}%",
+                            text = "+0.${crisis.chargeReward.toInt()}%",
                             color = Color.Black,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Black
@@ -2527,7 +3071,7 @@ private fun PausedOverlay(
                     border = BorderStroke(1.dp, OnePercentColors.BorderSubtle)
                 ) {
                     Text(
-                        text = if (soundEnabled) "🔊 Sound: ON" else "🔇 Sound: OFF",
+                        text = if (soundEnabled) "Sound: ON" else "Sound: OFF",
                         color = OnePercentColors.TextPrimary,
                         fontWeight = FontWeight.Bold
                     )

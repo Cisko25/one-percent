@@ -19,19 +19,106 @@ enum class ToggleType(
     HOTSPOT("5G Hotspot", 3.8f)
 }
 
+enum class CursedPhone(
+    val id: String,
+    val title: String,
+    val costVolts: Int,
+    val voltsMultiplier: Float,
+    val drainMultiplier: Float,
+    val boostSpeedMultiplier: Float,
+    val allowPerks: Boolean,
+    val summary: String
+) {
+    HAND_ME_DOWN(
+        id = "hand_me_down",
+        title = "Hand-Me-Down",
+        costVolts = 0,
+        voltsMultiplier = 1.0f,
+        drainMultiplier = 1.0f,
+        boostSpeedMultiplier = 1.0f,
+        allowPerks = true,
+        summary = "Balanced starter phone • 1x Volts"
+    ),
+    RGB_GAMING(
+        id = "rgb_gaming",
+        title = "RGB Gaming Phone",
+        costVolts = 120,
+        voltsMultiplier = 1.6f,
+        drainMultiplier = 1.12f,
+        boostSpeedMultiplier = 1.35f,
+        allowPerks = true,
+        summary = "+35% Boost speed, 1.6x Volts • Overheats often!"
+    ),
+    MOMS_PHONE(
+        id = "moms_phone",
+        title = "Mom's Phone",
+        costVolts = 250,
+        voltsMultiplier = 2.5f,
+        drainMultiplier = 1.15f,
+        boostSpeedMultiplier = 1.15f,
+        allowPerks = true,
+        summary = "2.5x Volts! • Constant max brightness & spam alerts"
+    ),
+    BRICK_2005(
+        id = "brick_2005",
+        title = "2005 Brick Phone",
+        costVolts = 400,
+        voltsMultiplier = 2.0f,
+        drainMultiplier = 0.6f,
+        boostSpeedMultiplier = 0.95f,
+        allowPerks = false,
+        summary = "-40% Drain, 2x Volts • Monochrome LCD, NO Perks"
+    ),
+    FOLD_FLOP_Z(
+        id = "fold_flop_z",
+        title = "Fold-Flop Z",
+        costVolts = 550,
+        voltsMultiplier = 1.8f,
+        drainMultiplier = 1.08f,
+        boostSpeedMultiplier = 1.25f,
+        allowPerks = true,
+        summary = "+25% Fever & Boost speed, 1.8x Volts • Dual-screen crease"
+    ),
+    GOLD_FLEX_PRO(
+        id = "gold_flex_pro",
+        title = "Gold Flex Pro",
+        costVolts = 750,
+        voltsMultiplier = 3.0f,
+        drainMultiplier = 1.28f,
+        boostSpeedMultiplier = 1.2f,
+        allowPerks = true,
+        summary = "3x Volts & 75% Roulette wins • High-roller fast drain"
+    ),
+    CYBERDECK_ROOT(
+        id = "cyberdeck_root",
+        title = "Cyberdeck Root",
+        costVolts = 1000,
+        voltsMultiplier = 3.5f,
+        drainMultiplier = 1.38f,
+        boostSpeedMultiplier = 1.5f,
+        allowPerks = true,
+        summary = "3.5x Volts, auto-blocks ads & spam • Extreme drain"
+    );
+
+    companion object {
+        fun fromId(id: String?): CursedPhone =
+            entries.firstOrNull { it.id == id } ?: HAND_ME_DOWN
+    }
+}
+
 enum class PerkType(
     val title: String,
-    val emoji: String,
+    val code: String,
     val description: String
 ) {
-    OLED_BLACKOUT("OLED Blackout", "🖤", "-22% passive battery drain"),
-    AD_BLOCKER("Ad-Blocker Pro", "🛡️", "Fake ads close on the 1st tap (no dodging X)"),
-    SPAM_SHIELD("Spam Shield", "📵", "Spam calls auto-block & restore +4%"),
-    LIQUID_COOLING("Liquid Cooling", "❄️", "Overheat crises cool down 2x faster"),
-    COMBO_SIPHON("Combo Siphon", "⚡", "Every 4 hazards cleared restores +8%"),
-    TURBO_THUMB("Turbo Thumb", "👆", "Every cleared hazard gives +2% bonus charge"),
-    DIM_LOCK("Dim Lock", "🌙", "Brightness spikes stay weak (max 40%)"),
-    CHARGER_MAGNET("Charger Magnet", "🔌", "Boosts & runaway chargers give +50% more charge")
+    OLED_BLACKOUT("OLED Blackout", "OLED", "-22% passive battery drain"),
+    AD_BLOCKER("Ad-Blocker Pro", "ADB", "Fake ads close on the 1st tap (no dodging X)"),
+    SPAM_SHIELD("Spam Shield", "SHLD", "Spam calls auto-block & restore +4%"),
+    LIQUID_COOLING("Liquid Cooling", "COOL", "Overheat crises cool down 2x faster"),
+    COMBO_SIPHON("Combo Siphon", "SIPH", "Every 4 hazards cleared restores +8%"),
+    TURBO_THUMB("Turbo Thumb", "TRBO", "Every cleared hazard gives +2% bonus charge"),
+    DIM_LOCK("Dim Lock", "DIM", "Brightness spikes stay weak (max 40%)"),
+    CHARGER_MAGNET("Charger Magnet", "MAG", "Boosts & runaway chargers give +50% more charge")
 }
 
 sealed interface PhoneCrisis {
@@ -64,13 +151,21 @@ sealed interface PhoneCrisis {
 
     data class RunawayCharger(
         override val id: Long,
-        val posX: Float, // 0f..1f
-        val posY: Float, // 0f..1f
+        val posX: Float,
+        val posY: Float,
         val velX: Float,
         val velY: Float,
         val remainingSec: Float,
         val chargeReward: Float = 18f,
         override val drainPerSec: Float = 0f
+    ) : PhoneCrisis
+
+    data class BatteryRoulette(
+        override val id: Long,
+        val winCharge: Float = 38f,
+        val loseCharge: Float = 22f,
+        val bonusVolts: Int = 35,
+        override val drainPerSec: Float = 1.5f
     ) : PhoneCrisis
 }
 
@@ -113,40 +208,42 @@ enum class FeedbackEvent {
     HAZARD_SPAWN,
     CALL_RING,
     MISTAKE_PENALTY,
+    FEVER_START,
+    MISSION_COMPLETE,
     PHONE_DIED
 }
 
 data class RankBadge(
     val title: String,
     val subtitle: String,
-    val emoji: String
+    val tierCode: String
 ) {
     companion object {
         fun forSeconds(seconds: Float): RankBadge = when {
             seconds < 12f -> RankBadge(
                 title = "Dead on Arrival",
                 subtitle = "Didn't even reach the charger.",
-                emoji = "💀"
+                tierCode = "RANK D"
             )
             seconds < 25f -> RankBadge(
                 title = "Low-Battery Rookie",
                 subtitle = "Your screen dimmed too late.",
-                emoji = "🪫"
+                tierCode = "RANK C"
             )
             seconds < 45f -> RankBadge(
                 title = "Doomscroll Survivor",
                 subtitle = "Squeezed every drop out of 1%.",
-                emoji = "⚡"
+                tierCode = "RANK B"
             )
             seconds < 75f -> RankBadge(
                 title = "Power-Saver Ninja",
                 subtitle = "Phone engineers fear your thumb speed.",
-                emoji = "🥷"
+                tierCode = "RANK A"
             )
             else -> RankBadge(
                 title = "1% Immortal",
                 subtitle = "Physics no longer applies to this battery.",
-                emoji = "👑"
+                tierCode = "RANK S"
             )
         }
     }
@@ -166,9 +263,28 @@ data class GameState(
     val activeUpdateTrap: SystemUpdateTrap? = null,
     val activeCrisis: PhoneCrisis? = null,
     val activeBoost: PowerBoost? = null,
+    // --- Active Mission + Hold-to-Boost ---
+    val missionTitle: String = "Submit Final Exam PDF",
+    val missionProgress: Float = 0f, // 0f..100f
+    val missionsCompleted: Int = 0,
+    val isHoldingBoost: Boolean = false,
+    // --- Combo + Fever Overdrive ---
+    val comboCount: Int = 0,
+    val comboTimerSec: Float = 0f,
+    val feverGauge: Float = 0f, // 0f..100f
+    val feverTimeLeft: Float = 0f,
+    val score: Int = 0,
+    val shakeCounter: Int = 0,
+    // --- Roguelike Perks ---
     val ownedPerks: List<PerkType> = emptyList(),
     val perkChoices: List<PerkType> = emptyList(),
     val nextPerkAtSec: Float = 20f,
+    // --- Meta Economy & Cursed Phones ---
+    val totalVolts: Int = 0,
+    val lastRunVoltsEarned: Int = 0,
+    val unlockedPhones: Set<CursedPhone> = setOf(CursedPhone.HAND_ME_DOWN),
+    val selectedPhone: CursedPhone = CursedPhone.HAND_ME_DOWN,
+    // --- Stats & Feedback ---
     val hazardsCleared: Int = 0,
     val streak: Int = 0,
     val currentDrainPerSec: Float = 0f,
@@ -176,13 +292,19 @@ data class GameState(
     val statusBannerIsError: Boolean = false,
     val soundEnabled: Boolean = true
 ) {
+    val isFeverActive: Boolean
+        get() = feverTimeLeft > 0f
+
+    val comboMultiplier: Int
+        get() = (1 + (comboCount / 2)).coerceAtMost(10)
+
     val activeHazardCount: Int
         get() = activeToggles.size +
             notifications.size +
             (if (brightness > 0.25f) 1 else 0) +
             (if (activeCall != null) 1 else 0) +
             (if (activeUpdateTrap != null) 1 else 0) +
-            (if (activeCrisis != null && activeCrisis !is PhoneCrisis.RunawayCharger) 1 else 0)
+            (if (activeCrisis != null && activeCrisis !is PhoneCrisis.RunawayCharger && activeCrisis !is PhoneCrisis.BatteryRoulette) 1 else 0)
 
     val displayPercentText: String
         get() = String.format("%.2f%%", (charge / 100f).coerceIn(0f, 1f))
@@ -194,6 +316,17 @@ object ChaosContent {
         val title: String,
         val body: String,
         val accentColorHex: Long
+    )
+
+    val missions = listOf(
+        "Submit Final Exam PDF (11:59 PM)",
+        "Order 3AM Boba Before Close",
+        "Download Airport Boarding Pass",
+        "Upload 4K TikTok Draft",
+        "Book Uber in Pouring Rain",
+        "Send 'On My Way!' (Still in Bed)",
+        "Transfer Rent Money Before Fee",
+        "Save Unsaved Thesis Doc"
     )
 
     val notifications = listOf(

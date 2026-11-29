@@ -48,6 +48,14 @@ class FeedbackManager(context: Context) {
                 vibrateWaveform(longArrayOf(0, 60, 40, 90), intArrayOf(0, 220, 0, 255))
                 if (soundEnabled) playTone(ToneGenerator.TONE_PROP_NACK, 150)
             }
+            FeedbackEvent.FEVER_START -> {
+                vibrateWaveform(longArrayOf(0, 40, 30, 60, 30, 100), intArrayOf(0, 160, 0, 210, 0, 255))
+                if (soundEnabled) playTone(ToneGenerator.TONE_CDMA_CONFIRM, 240)
+            }
+            FeedbackEvent.MISSION_COMPLETE -> {
+                vibrateWaveform(longArrayOf(0, 35, 35, 70), intArrayOf(0, 180, 0, 240))
+                if (soundEnabled) playTone(ToneGenerator.TONE_PROP_BEEP2, 200)
+            }
             FeedbackEvent.PHONE_DIED -> {
                 vibrateOneShot(260L, 255)
                 if (soundEnabled) playTone(ToneGenerator.TONE_CDMA_SOFT_ERROR_LITE, 320)
