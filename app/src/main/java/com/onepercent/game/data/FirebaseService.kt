@@ -19,7 +19,8 @@ data class LeaderboardEntry(
     val userId: String,
     val name: String,
     val bestTimeSec: Float,
-    val bestHazardsCleared: Int
+    val bestHazardsCleared: Int,
+    val photoUrl: String? = null
 )
 
 class FirebaseService {
@@ -53,6 +54,9 @@ class FirebaseService {
                         put("name", user.name)
                         put("bestTimeSec", mergedBest.toDouble())
                         put("bestHazardsCleared", bestHazards)
+                        if (!user.photoUrl.isNullOrBlank()) {
+                            put("photoUrl", user.photoUrl)
+                        }
                     }
                     patchJson("$baseUrl/leaderboard/${user.id}.json", lbPayload)
                 }
@@ -97,6 +101,9 @@ class FirebaseService {
                 put("name", user.name)
                 put("bestTimeSec", newBest.toDouble())
                 put("bestHazardsCleared", newBestHazards)
+                if (!user.photoUrl.isNullOrBlank()) {
+                    put("photoUrl", user.photoUrl)
+                }
             }
             patchJson("$baseUrl/leaderboard/${user.id}.json", lbPayload)
         }
@@ -118,7 +125,8 @@ class FirebaseService {
                             userId = uid,
                             name = obj.optString("name", "Player"),
                             bestTimeSec = score,
-                            bestHazardsCleared = obj.optInt("bestHazardsCleared", 0)
+                            bestHazardsCleared = obj.optInt("bestHazardsCleared", 0),
+                            photoUrl = obj.optString("photoUrl").ifBlank { null }
                         )
                     )
                 }
