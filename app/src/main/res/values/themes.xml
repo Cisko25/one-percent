@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.OnePercent" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF09090B</item>
+        <item name="android:navigationBarColor">#FF09090B</item>
+        <item name="android:windowBackground">#FF09090B</item>
+    </style>
+</resources>
