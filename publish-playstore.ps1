@@ -79,7 +79,7 @@ Write-Host "  App ID           : com.onepercent.game" -ForegroundColor DarkGray
 Write-Host "  Configuration    : Release (R8 minified + resource shrinking)" -ForegroundColor DarkGray
 Write-Host "  Keystore         : $resolvedKeystore" -ForegroundColor DarkGray
 Write-Host "  Alias            : $Alias" -ForegroundColor DarkGray
-Write-Host "  Target SDK       : API 35 (Android 15)" -ForegroundColor DarkGray
+Write-Host "  Target SDK       : API 36 (Android 16)" -ForegroundColor DarkGray
 Write-Host ""
 
 & .\gradlew.bat bundleRelease
